@@ -1,0 +1,12 @@
+SELECT  
+
+    BF_LOCAL         AS ARM_SALDO,
+    TRIM(B1_COD)     AS ID_PRD,
+    TRIM(B1_DESC)    AS DESC_PRD,
+    TRIM(BF_LOCALIZ) AS ENDERECO,
+    BF_QUANT         AS QTD_END,
+    B2_QATU          AS QTD_ATUAL,
+    B2_QEMP          AS QTD_EMP,
+    BE_LOCALIZ       AS END_CAD
+
+FROM TOTVS.. View_end_sem_cad

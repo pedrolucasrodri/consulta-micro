@@ -1,0 +1,159 @@
+WITH BASE AS (
+    /* ============================================================
+       BLOCO 1 — FALTA ENTREGAR (Pedidos de Venda)
+       ============================================================ */
+    SELECT 
+        VF.DOCUMENTO      AS PEDIDO,
+        VF.TRANSFERENCIA  AS TRANSF,
+        VF.EMISSAO        AS DT_EMI,
+        VF.COD_PRODUTO    AS ID_PRD,
+        LTRIM(RTRIM(VF.B1_DESC)) AS DESC_PRD,
+
+        COALESCE(VF.QUANTIDADE,0) - COALESCE(VF.QENTREGUE,0) AS FALTA_ENTREGAR,
+
+        CASE
+            WHEN NULLIF(LTRIM(RTRIM(VF.TRANSFERENCIA)), '') IS NOT NULL THEN
+                CASE
+                    WHEN DATEPART(WEEKDAY, VF.DENTREGA) = 2 
+                        THEN DATEADD(DAY, -3, VF.DENTREGA)
+                    ELSE DATEADD(DAY, -1, VF.DENTREGA)
+                END
+            ELSE VF.DENTREGA
+        END AS DT_ENT,
+        
+        CASE
+            WHEN VF.C5_TIPOBRA = '3' THEN 'PRG'
+            WHEN VF.C5_TIPOBRA = '2' THEN 'TRANSF'
+            WHEN VF.C5_TIPOBRA = '1' THEN 'SAV'
+            ELSE VF.C5_TIPOBRA
+        END AS TP_ENT,
+
+        -- 🔥 NOVO: Trazendo o estoque para usar no cálculo final
+        COALESCE(VE.QT_DISP, 0) AS ESTOQUE_DISP,
+        VE.B2COD
+
+    FROM View_FALTA_ENTREGAR VF
+
+    LEFT JOIN TOTVS..View_ESTOQUE VE
+           ON VE.B2COD = VF.COD_PRODUTO
+
+    WHERE VF.B1_TIPO = 'PA'
+      /* 🔥 NOVO: O filtro estático de estoque foi removido daqui 
+         para podermos calcular a fila de consumo corretamente */
+      
+      AND (
+            VF.TRANSFERENCIA IS NULL
+         OR LTRIM(RTRIM(VF.TRANSFERENCIA)) = ''
+         OR EXISTS (
+                SELECT 1
+                FROM TOTVS..View_TRANSF VT
+                WHERE VT.DOC_TRANSF = VF.TRANSFERENCIA
+                  AND VT.B1_TIPO = 'PA'
+            )
+      )
+      AND NOT EXISTS (
+            SELECT 1
+            FROM TOTVS..View_P_checkout PC
+            WHERE PC.ZL_PEDIDO = COALESCE(
+                                    NULLIF(LTRIM(RTRIM(VF.TRANSFERENCIA)), ''),
+                                    VF.DOCUMENTO
+                                 )
+              AND PC.ZL_PRODUTO = VF.COD_PRODUTO
+            GROUP BY PC.ZL_PEDIDO, PC.ZL_PRODUTO
+            HAVING SUM(COALESCE(PC.ZL_QTDLIB, 0)) >= COALESCE(VF.QUANTIDADE, 0) 
+      )
+
+    UNION ALL
+
+    /* ============================================================
+       BLOCO 2 — TRANSF ÓRFÃOS
+       ============================================================ */
+    SELECT
+        NULL                    AS PEDIDO,
+        VT.DOC_TRANSF           AS TRANSF,
+        VT.EMISSAO              AS DT_EMI, 
+        VT.COD_PRODUTO          AS ID_PRD,
+        LTRIM(RTRIM(VT.B1_DESC)) AS DESC_PRD,
+
+        COALESCE(VT.QUANTIDADE,0) - COALESCE(VT.QENTREGUE,0) AS FALTA_ENTREGAR,
+
+        VT.DENTREGA             AS DT_ENT,
+
+        CASE
+            WHEN VT.C5_TIPOBRA = '3' THEN 'PRG'
+            WHEN VT.C5_TIPOBRA = '2' THEN 'TRANSF'
+            WHEN VT.C5_TIPOBRA = '1' THEN 'SAV'
+            ELSE VT.C5_TIPOBRA
+        END AS TP_ENT,
+
+        -- 🔥 NOVO: Trazendo o estoque também para transferências
+        COALESCE(VE.QT_DISP, 0) AS ESTOQUE_DISP,
+        VE.B2COD
+
+    FROM TOTVS..View_TRANSF VT
+
+    LEFT JOIN TOTVS..View_ESTOQUE VE
+           ON VE.B2COD = VT.COD_PRODUTO
+
+    WHERE VT.B1_TIPO = 'PA'
+      /* 🔥 NOVO: Filtro estático de estoque removido daqui também */
+      
+      AND NOT EXISTS (
+            SELECT 1
+            FROM View_FALTA_ENTREGAR VF
+            WHERE VF.TRANSFERENCIA = VT.DOC_TRANSF
+              AND VF.COD_PRODUTO   = VT.COD_PRODUTO
+      )
+      AND NOT EXISTS (
+            SELECT 1
+            FROM TOTVS..View_P_checkout PC
+            WHERE PC.ZL_PEDIDO  = VT.DOC_TRANSF
+              AND PC.ZL_PRODUTO = VT.COD_PRODUTO
+            GROUP BY PC.ZL_PEDIDO, PC.ZL_PRODUTO
+            HAVING SUM(COALESCE(PC.ZL_QTDLIB, 0)) >= COALESCE(VT.QUANTIDADE, 0)
+      )
+),
+
+/* ============================================================
+   ETAPA 3 — DEDUPLICAÇÃO (Mantém sua regra original)
+   ============================================================ */
+FILTRADO AS (
+    SELECT *,
+           ROW_NUMBER() OVER (
+               PARTITION BY PEDIDO, ID_PRD
+               ORDER BY DT_ENT DESC
+           ) AS RN
+    FROM BASE
+    WHERE FALTA_ENTREGAR > 0
+),
+
+/* ============================================================
+   🔥 ETAPA 4 — SOMA ACUMULADA (Criação da Fila de Consumo)
+   ============================================================ */
+ACUMULADO AS (
+    SELECT *,
+           SUM(FALTA_ENTREGAR) OVER (
+               PARTITION BY ID_PRD 
+               ORDER BY DT_EMI ASC, COALESCE(PEDIDO, TRANSF) ASC
+               ROWS UNBOUNDED PRECEDING
+           ) AS SOMA_ACUMULADA
+    FROM FILTRADO
+    WHERE RN = 1
+)
+
+/* ============================================================
+   SELEÇÃO FINAL
+   ============================================================ */
+SELECT
+    PEDIDO,
+    TRANSF,
+    DT_EMI,
+    ID_PRD,
+    DESC_PRD,
+    FALTA_ENTREGAR,
+    DT_ENT,
+    TP_ENT
+FROM ACUMULADO
+-- 🔥 NOVO: Só mostra se a soma de requisições já superou o estoque
+WHERE B2COD IS NULL 
+   OR SOMA_ACUMULADA > ESTOQUE_DISP;

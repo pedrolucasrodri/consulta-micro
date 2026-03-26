@@ -1,0 +1,23 @@
+SELECT
+
+    PK_OP
+    , ID_OP
+    , ID_PRODUTO
+    , DESC_PRODUTO
+    , QTD_OP
+    , DT_PRV
+    , ALT_DT
+    , ARM_PRD
+
+FROM TOTVS..View_PCP VP
+
+WHERE 1 = 1
+    AND   SEQUEN  =   '001'
+    AND   ARM_PRD IN  ('K1','K2','K3','K4','60','10','35', '06')
+    AND   DT_IMP  =   '01/01/1900 00:00:00'
+    AND   QTD_OP  >   QTD_ENT
+    AND   OBS_OP  NOT IN ('FECHADO', 'FECHADA')
+    AND   TPOP = 'F' 
+    AND   NUM_OP  NOT LIKE ('%TSTOPP%')
+    AND   NUM_OP  NOT LIKE ('%AL%')
+    ORDER BY DT_PRV ASC

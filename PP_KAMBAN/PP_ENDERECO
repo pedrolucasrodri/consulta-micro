@@ -1,0 +1,25 @@
+SELECT 
+
+    BF_LOCAL            AS ARM_SALDO,
+    TRIM(B1_COD)        AS ID_PRD,
+    TRIM(B1_DESC)       AS DESC_PRD,
+    TRIM(BF_LOCALIZ)    AS ENDERECO,
+    BF_QUANT            AS QTD_ENDERECO,
+    B2_QATU             AS QTD_ATUAL,
+    B2_QEMP             AS QTD_EMP,
+    (COALESCE(B2_QATU,0) - COALESCE(B2_QEMP,0)) AS QTD_DISP,
+    Z7_PP               AS PONTO_PED,
+    CASE
+        WHEN (ISNULL(B2_QATU,0) - ISNULL(B2_QEMP,0)) < ISNULL(Z7_PP,0)
+        THEN 'ABAIXO' ELSE 'ACIMA' 
+    END AS VAL_PP,
+    ROUND(((ISNULL(B2_QATU,0) - ISNULL(B2_QEMP,0)) / NULLIF(Z7_PP, 0)) * 100,2) AS COBERTURA,
+    Z7_ESTMAX           AS ESTOQUE_MAX,
+    Z7_CAIXAS           AS QTD_CAIXAS,
+    Z7_QUANT            AS QTD,
+    Z7_QTEMBAL          AS QTD_EMBAL,
+    BE_LOCAL            AS ARM_CAD,
+    TRIM(BE_LOCALIZ)    AS END_CAD
+
+
+FROM TOTVS..View_enderecos

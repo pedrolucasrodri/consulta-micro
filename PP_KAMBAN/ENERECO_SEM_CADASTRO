@@ -10,3 +10,7 @@ SELECT
     BE_LOCALIZ       AS END_CAD
 
 FROM TOTVS.. View_end_sem_cad
+
+WHERE 1 = 1
+
+AND B1_DESC NOT LIKE '%HORA MAQUINA%'

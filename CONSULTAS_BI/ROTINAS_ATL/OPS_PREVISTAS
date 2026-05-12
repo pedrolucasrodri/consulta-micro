@@ -1,0 +1,103 @@
+SELECT DISTINCT -- 1. O DISTINCT garante que linhas 100% iguais não apareçam
+    TB1.PK_OP
+  , TB1.ID_OP
+  , TB1.SEQUEN AS SEQ
+  , TRIM(TB1.ID_PRODUTO) AS ID_PRODUTO
+  , SUBSTRING(TB1.DESC_PRODUTO,1,35) AS DESC_PRODUTO
+  , TB1.DT_EMI
+  , TB1.DT_PRV
+  , CASE 
+        WHEN TB1.DT_PRD = '1900-01-01 00:00:00' OR TB1.DT_PRD IS NULL 
+        THEN NULL 
+        ELSE TB1.DT_PRD 
+    END AS DT_PRD
+  , CASE 
+        WHEN TB1.DT_PRD = '1900-01-01 00:00:00' OR TB1.DT_PRD IS NULL 
+        THEN TB1.DT_PRV 
+        ELSE TB1.DT_PRD 
+    END AS DT_ENT
+  , TB1.ALT_DT
+
+  -- COMPONENTES EMPENHADOS
+  , TB2.ID_COMPONENTE
+  , SUBSTRING(TB3.DESC_PRODUTO,1,35) AS DESC_COMPONENTE
+  , TB3.ARM_PAD
+  , TB3.ARM_PRD          -- <<< GARANTIDO PARA O DAX
+  , TB3.TP_PRD
+
+  -- QUANTIDADES
+  , TB2.QTD_EMP AS DMD
+
+  -- ESTOQUE
+  , TB4.QTD_DSP
+  , TB4.Q_ENTPRE
+  , TB4.Q_OPSPRE
+  , TB4.EMP_PRV
+  , TB4.ENDERECAR 
+
+FROM TOTVS..View_PCP TB1
+
+-- ==========================
+-- EMPENHOS
+-- ==========================
+LEFT JOIN (
+    SELECT
+        LTRIM(RTRIM(D4_OP)) AS PK_OP
+      , TRIM(D4_COD)        AS ID_COMPONENTE
+      , SUM(D4_QTDEORI)     AS QTD_EMP
+    FROM TOTVS..View_EMPENHOS
+    WHERE D4_QTDEORI > 0
+    GROUP BY LTRIM(RTRIM(D4_OP)), TRIM(D4_COD) -- Agrupamento rigoroso
+) TB2
+    ON TB1.PK_OP = TB2.PK_OP
+-- ==========================
+-- PRODUTOS (OBRIGATÓRIO PARA BI)
+-- ==========================
+LEFT JOIN (
+    SELECT
+       TRIM(ID_PRODUTO) AS ID_PRODUTO
+      , SUBSTRING(DESC_PRODUTO,1,35) AS DESC_PRODUTO
+      , TRIM(ARM_PAD) AS ARM_PAD
+      , TRIM(ARM_PRD) AS ARM_PRD
+      , TRIM(TP_PRD)  AS TP_PRD
+      , PP
+      , LE
+      , PF
+      , ASPV
+    FROM TOTVS..View_PRODUTOS
+) TB3
+    ON TB2.ID_COMPONENTE = TB3.ID_PRODUTO
+
+-- ==========================
+-- ESTOQUE
+-- ==========================
+-- Substitua o bloco da TB4 no seu código original por este:
+
+-- ==========================
+-- ESTOQUE (AGRUPADO PARA EVITAR DUPLICIDADE)
+-- ==========================
+LEFT JOIN (
+    SELECT
+        TRIM(B2COD)    AS ID_PRODUTO
+      , SUM(QT_DISP)   AS QTD_DSP     -- Somamos para consolidar
+      , SUM(B2SALPEDI) AS Q_ENTPRE
+      , SUM(B2SALPPRE) AS Q_OPSPRE
+      , SUM(B2QEMPPRE) AS EMP_PRV
+      , SUM(B2QACLASS) AS ENDERECAR   -- Agregando o valor que duplicava
+    FROM TOTVS..View_ESTOQUE
+    GROUP BY TRIM(B2COD)              -- Garante apenas 1 linha por produto
+) TB4
+    ON TB2.ID_COMPONENTE = TB4.ID_PRODUTO
+
+-- ==========================
+-- FILTROS (NULL-SAFE)
+-- ==========================
+WHERE 1 = 1
+  AND TB1.QTD_OP > TB1.QTD_ENT
+  AND TB1.TPOP = 'P'
+  AND (TB3.TP_PRD NOT IN ('HM','MO','ME') OR TB3.TP_PRD IS NULL)
+  AND (TB2.ID_COMPONENTE NOT LIKE '%MOD%' OR TB2.ID_COMPONENTE IS NULL)
+  AND TB1.OBS_OP NOT IN ('FECHADO','FECHADA')
+  AND TB1.OBS_OP NOT LIKE '%NCN%'
+  AND TB1.OBS_OP NOT LIKE '%N.C.N%'
+  AND TB1.OBS_OP NOT LIKE '%N C N%'

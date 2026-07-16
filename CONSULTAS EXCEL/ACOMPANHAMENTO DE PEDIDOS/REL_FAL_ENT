@@ -1,0 +1,430 @@
+-- Pedidos
+
+WITH BASE AS (
+    /* ============================================================
+       BLOCO 1 — FALTA ENTREGAR (Pedidos de Venda)
+       ============================================================ */
+    SELECT 
+        VF.DOCUMENTO      AS PEDIDO,
+        VF.TRANSFERENCIA  AS TRANSF,
+        VF.EMISSAO        AS DT_EMI,
+        VF.COD_PRODUTO    AS ID_PRD,
+        VF.CLIENTE        AS ID_CLI,
+        LTRIM(RTRIM(VF.B1_DESC)) AS DESC_PRD,
+
+        COALESCE(VF.QUANTIDADE,0) - COALESCE(VF.QENTREGUE,0) AS FALTA_ENTREGAR,
+
+        CASE
+            WHEN NULLIF(LTRIM(RTRIM(VF.TRANSFERENCIA)), '') IS NOT NULL THEN
+                CASE
+                    WHEN DATEPART(WEEKDAY, VF.DENTREGA) = 2 
+                        THEN DATEADD(DAY, -3, VF.DENTREGA)
+                    ELSE DATEADD(DAY, -1, VF.DENTREGA)
+                END
+            ELSE VF.DENTREGA
+        END AS DT_ENT,
+        
+        CASE
+            WHEN VF.C5_TIPOBRA = '3' THEN 'PRG'
+            WHEN VF.C5_TIPOBRA = '2' THEN 'TRANSF'
+            WHEN VF.C5_TIPOBRA = '1' THEN 'SAV'
+            ELSE VF.C5_TIPOBRA
+        END AS TP_ENT,
+
+        -- 🔥 NOVO: Trazendo o estoque para usar no cálculo final
+        COALESCE(VE.QT_DISP, 0) AS ESTOQUE_DISP,
+        VE.B2COD
+
+    FROM View_FALTA_ENTREGAR VF
+
+    LEFT JOIN TOTVS..View_ESTOQUE VE
+           ON VE.B2COD = VF.COD_PRODUTO
+
+    WHERE VF.B1_TIPO = 'PA'
+      /* 🔥 NOVO: O filtro estático de estoque foi removido daqui 
+         para podermos calcular a fila de consumo corretamente */
+      
+      AND (
+            VF.TRANSFERENCIA IS NULL
+         OR LTRIM(RTRIM(VF.TRANSFERENCIA)) = ''
+         OR EXISTS (
+                SELECT 1
+                FROM TOTVS..View_TRANSF VT
+                WHERE VT.DOC_TRANSF = VF.TRANSFERENCIA
+                  AND VT.B1_TIPO = 'PA'
+            )
+      )
+      AND NOT EXISTS (
+            SELECT 1
+            FROM TOTVS..View_P_checkout PC
+            WHERE PC.ZL_PEDIDO = COALESCE(
+                                    NULLIF(LTRIM(RTRIM(VF.TRANSFERENCIA)), ''),
+                                    VF.DOCUMENTO
+                                 )
+              AND PC.ZL_PRODUTO = VF.COD_PRODUTO
+            GROUP BY PC.ZL_PEDIDO, PC.ZL_PRODUTO
+            HAVING SUM(COALESCE(PC.ZL_QTDLIB, 0)) >= COALESCE(VF.QUANTIDADE, 0) 
+      )
+
+    UNION ALL
+
+    /* ============================================================
+       BLOCO 2 — TRANSF ÓRFÃOS
+       ============================================================ */
+    SELECT
+        NULL                    AS PEDIDO,
+        VT.DOC_TRANSF           AS TRANSF,
+        VT.EMISSAO              AS DT_EMI, 
+        VT.COD_PRODUTO          AS ID_PRD,
+        VT.CLIENTE                AS ID_CLI,
+        LTRIM(RTRIM(VT.B1_DESC)) AS DESC_PRD,
+
+        COALESCE(VT.QUANTIDADE,0) - COALESCE(VT.QENTREGUE,0) AS FALTA_ENTREGAR,
+
+        VT.DENTREGA             AS DT_ENT,
+
+        CASE
+            WHEN VT.C5_TIPOBRA = '3' THEN 'PRG'
+            WHEN VT.C5_TIPOBRA = '2' THEN 'TRANSF'
+            WHEN VT.C5_TIPOBRA = '1' THEN 'SAV'
+            ELSE VT.C5_TIPOBRA
+        END AS TP_ENT,
+
+        -- 🔥 NOVO: Trazendo o estoque também para transferências
+        COALESCE(VE.QT_DISP, 0) AS ESTOQUE_DISP,
+        VE.B2COD
+
+    FROM TOTVS..View_TRANSF VT
+
+    LEFT JOIN TOTVS..View_ESTOQUE VE
+           ON VE.B2COD = VT.COD_PRODUTO
+
+    WHERE VT.B1_TIPO = 'PA'
+      /* 🔥 NOVO: Filtro estático de estoque removido daqui também */
+      
+      AND NOT EXISTS (
+            SELECT 1
+            FROM View_FALTA_ENTREGAR VF
+            WHERE VF.TRANSFERENCIA = VT.DOC_TRANSF
+              AND VF.COD_PRODUTO   = VT.COD_PRODUTO
+      )
+      AND NOT EXISTS (
+            SELECT 1
+            FROM TOTVS..View_P_checkout PC
+            WHERE PC.ZL_PEDIDO  = VT.DOC_TRANSF
+              AND PC.ZL_PRODUTO = VT.COD_PRODUTO
+            GROUP BY PC.ZL_PEDIDO, PC.ZL_PRODUTO
+            HAVING SUM(COALESCE(PC.ZL_QTDLIB, 0)) >= COALESCE(VT.QUANTIDADE, 0)
+      )
+),
+
+/* ============================================================
+   ETAPA 3 — DEDUPLICAÇÃO (Mantém sua regra original)
+   ============================================================ */
+FILTRADO AS (
+    SELECT *,
+           ROW_NUMBER() OVER (
+               PARTITION BY PEDIDO, ID_PRD
+               ORDER BY DT_ENT DESC
+           ) AS RN
+    FROM BASE
+    WHERE FALTA_ENTREGAR > 0
+),
+
+/* ============================================================
+   🔥 ETAPA 4 — SOMA ACUMULADA (Criação da Fila de Consumo)
+   ============================================================ */
+ACUMULADO AS (
+    SELECT *,
+           SUM(FALTA_ENTREGAR) OVER (
+               PARTITION BY ID_PRD 
+               ORDER BY DT_EMI ASC, COALESCE(PEDIDO, TRANSF) ASC
+               ROWS UNBOUNDED PRECEDING
+           ) AS SOMA_ACUMULADA
+    FROM FILTRADO
+    WHERE RN = 1
+)
+,OPS_ABERTAS AS
+(
+    SELECT DISTINCT
+
+          VP.PK_OP
+        , TRIM(VP.ID_PRODUTO) AS ID_PRODUTO
+
+        , CASE
+              WHEN VP.DT_PRD IS NULL
+                OR VP.DT_PRD = '19000101'
+              THEN VP.DT_PRV
+              ELSE VP.DT_PRD
+          END AS DT_OP
+
+    FROM TOTVS..View_PCP VP
+
+    WHERE
+          (VP.QTD_OP - VP.QTD_ENT) > 0
+
+      AND VP.TPOP IN ('F','P')
+
+      AND VP.OBS_OP NOT IN ('FECHADO','FECHADA')
+
+      AND VP.OBS_OP NOT LIKE '%NCN%'
+      AND VP.OBS_OP NOT LIKE '%N.C.N%'
+      AND VP.OBS_OP NOT LIKE '%N C N%'
+)
+
+,MATERIAL_CONSUMO AS
+(
+    SELECT
+
+          TB1.PK_OP
+        , CASE
+              WHEN TB1.DT_PRD IS NULL
+                OR TB1.DT_PRD = '19000101'
+              THEN TB1.DT_PRV
+              ELSE TB1.DT_PRD
+          END AS DT_OP
+
+        , TB2.ID_COMPONENTE
+
+        , SUM(TB2.QTD_EMP)
+          OVER
+          (
+              PARTITION BY TB2.ID_COMPONENTE
+              ORDER BY
+
+                    CASE
+                        WHEN TB1.DT_PRD IS NULL
+                          OR TB1.DT_PRD = '19000101'
+                        THEN TB1.DT_PRV
+                        ELSE TB1.DT_PRD
+                    END
+
+                  , TB1.PK_OP
+
+              ROWS UNBOUNDED PRECEDING
+          ) AS DEMANDA_ACUMULADA
+
+        , ISNULL(TB4.QTD_DSP,0)
+          + ISNULL(TB4.ENDERECAR,0)
+          AS ESTOQUE_TOTAL
+        , ISNULL(TB4.QTD_ATUAL,0) AS ESTOQUE_FISICO
+
+    FROM
+    (
+        SELECT DISTINCT
+
+              PK_OP
+            , ID_PRODUTO
+            , DT_PRV
+            , DT_PRD
+            , TPOP
+            , QTD_OP
+            , QTD_ENT
+
+        FROM TOTVS..View_PCP
+
+    ) TB1
+
+    INNER JOIN
+    (
+        SELECT
+              LTRIM(RTRIM(D4_OP)) AS PK_OP
+            , TRIM(D4_COD) AS ID_COMPONENTE
+            , SUM(D4_QTDEORI) AS QTD_EMP
+        FROM TOTVS..View_EMPENHOS
+        WHERE D4_QTDEORI > 0
+        GROUP BY
+              LTRIM(RTRIM(D4_OP))
+            , TRIM(D4_COD)
+    ) TB2
+        ON TB2.PK_OP = TB1.PK_OP
+
+    LEFT JOIN
+    (
+        SELECT
+              TRIM(B2COD) AS ID_PRODUTO
+            , SUM(QT_DISP) AS QTD_DSP
+            ,SUM(B2QATU) AS QTD_ATUAL
+            , SUM(B2QACLASS) AS ENDERECAR
+        FROM TOTVS..View_ESTOQUE
+        GROUP BY TRIM(B2COD)
+    ) TB4
+        ON TB4.ID_PRODUTO = TB2.ID_COMPONENTE
+
+    WHERE
+          (TB1.QTD_OP - TB1.QTD_ENT) > 0
+      AND TB1.TPOP IN ('F','P')
+)
+
+,FALTAS AS
+(
+    SELECT
+
+          X.PK_OP
+        , X.COMPONENTE_FALTANDO
+
+        , ROW_NUMBER() OVER
+        (
+            PARTITION BY X.PK_OP
+            ORDER BY X.COMPONENTE_FALTANDO
+        ) RN
+
+    FROM
+    (
+        SELECT DISTINCT
+
+              MC.PK_OP
+
+            , MC.ID_COMPONENTE
+              + ' (' +
+              ISNULL(TB3.TP_PRD,'SEM_TIPO')
+              + ')' AS COMPONENTE_FALTANDO
+
+        FROM MATERIAL_CONSUMO MC
+
+        LEFT JOIN
+        (
+            SELECT
+                  TRIM(ID_PRODUTO) AS ID_PRODUTO
+                , TRIM(TP_PRD) AS TP_PRD
+                , LTRIM(RTRIM(DESC_PRODUTO)) AS DESC_PRODUTO
+            FROM TOTVS..View_PRODUTOS
+        ) TB3
+            ON TB3.ID_PRODUTO = MC.ID_COMPONENTE
+
+        WHERE
+
+            MC.DEMANDA_ACUMULADA > MC.ESTOQUE_FISICO
+
+            AND UPPER(ISNULL(TB3.DESC_PRODUTO,'')) NOT LIKE '%MOD%'
+            AND UPPER(ISNULL(TB3.DESC_PRODUTO,'')) NOT LIKE '%HASTE%'
+            AND UPPER(ISNULL(TB3.DESC_PRODUTO,'')) NOT LIKE '%ETIQUETA%'
+            AND UPPER(ISNULL(TB3.DESC_PRODUTO,'')) NOT LIKE '%FITA%'
+            AND UPPER(ISNULL(TB3.DESC_PRODUTO,'')) NOT LIKE '%TUBO%'
+            AND UPPER(ISNULL(TB3.DESC_PRODUTO,'')) NOT LIKE '%TENSOR%'
+            AND UPPER(ISNULL(TB3.DESC_PRODUTO,'')) NOT LIKE '%GUIA%'
+            AND UPPER(ISNULL(TB3.DESC_PRODUTO,'')) NOT LIKE '%BARRA%'
+            AND UPPER(MC.ID_COMPONENTE) NOT LIKE 'MOD%'
+
+    ) X
+)
+
+
+
+,FALTAS_PIVOT AS
+(
+    SELECT
+
+          PK_OP
+
+        , MAX(CASE WHEN RN=1 THEN COMPONENTE_FALTANDO END) AS FALTA_1
+        , MAX(CASE WHEN RN=2 THEN COMPONENTE_FALTANDO END) AS FALTA_2
+        , MAX(CASE WHEN RN=3 THEN COMPONENTE_FALTANDO END) AS FALTA_3
+        , MAX(CASE WHEN RN=4 THEN COMPONENTE_FALTANDO END) AS FALTA_4
+        , MAX(CASE WHEN RN=5 THEN COMPONENTE_FALTANDO END) AS FALTA_5
+
+        , MAX(CASE WHEN RN=6 THEN COMPONENTE_FALTANDO END) AS FALTA_6
+        , MAX(CASE WHEN RN=7 THEN COMPONENTE_FALTANDO END) AS FALTA_7
+        , MAX(CASE WHEN RN=8 THEN COMPONENTE_FALTANDO END) AS FALTA_8
+        , MAX(CASE WHEN RN=9 THEN COMPONENTE_FALTANDO END) AS FALTA_9
+        , MAX(CASE WHEN RN=10 THEN COMPONENTE_FALTANDO END) AS FALTA_10
+
+        , MAX(CASE WHEN RN=11 THEN COMPONENTE_FALTANDO END) AS FALTA_11
+        , MAX(CASE WHEN RN=12 THEN COMPONENTE_FALTANDO END) AS FALTA_12
+        , MAX(CASE WHEN RN=13 THEN COMPONENTE_FALTANDO END) AS FALTA_13
+        , MAX(CASE WHEN RN=14 THEN COMPONENTE_FALTANDO END) AS FALTA_14
+        , MAX(CASE WHEN RN=15 THEN COMPONENTE_FALTANDO END) AS FALTA_15
+        , MAX(CASE WHEN RN=16 THEN COMPONENTE_FALTANDO END) AS FALTA_16
+        , MAX(CASE WHEN RN=17 THEN COMPONENTE_FALTANDO END) AS FALTA_17
+        , MAX(CASE WHEN RN=18 THEN COMPONENTE_FALTANDO END) AS FALTA_18
+        , MAX(CASE WHEN RN=19 THEN COMPONENTE_FALTANDO END) AS FALTA_19
+        , MAX(CASE WHEN RN=20 THEN COMPONENTE_FALTANDO END) AS FALTA_20
+
+
+    FROM FALTAS
+    GROUP BY PK_OP
+)
+/* ============================================================
+   SELEÇÃO FINAL
+   ============================================================ */
+SELECT
+
+      A.PEDIDO
+    , A.TRANSF
+    , A.DT_EMI
+    , A.ID_PRD
+    , A.DESC_PRD
+    , A.FALTA_ENTREGAR
+    , A.DT_ENT
+    , A.TP_ENT
+
+    , OP.PK_OP AS OP_ATEN
+    , OP.DT_OP AS DT_OP_ATEN
+
+    , FP.FALTA_1
+    , FP.FALTA_2
+    , FP.FALTA_3
+    , FP.FALTA_4
+    , FP.FALTA_5
+    , FP.FALTA_6
+    , FP.FALTA_7
+    , FP.FALTA_8
+    , FP.FALTA_9
+    , FP.FALTA_10
+    , FP.FALTA_11
+    , FP.FALTA_12
+    , FP.FALTA_13
+    , FP.FALTA_14
+    , FP.FALTA_15
+    , FP.FALTA_16
+    , FP.FALTA_17
+    , FP.FALTA_18
+    , FP.FALTA_19
+    , FP.FALTA_20
+    
+FROM ACUMULADO A
+
+OUTER APPLY
+(
+    SELECT TOP 1
+
+          O.PK_OP
+        , O.DT_OP
+
+    FROM OPS_ABERTAS O
+
+    WHERE O.ID_PRODUTO = A.ID_PRD
+
+    ORDER BY
+
+        CASE
+            WHEN O.DT_OP <= A.DT_ENT
+            THEN 0
+            ELSE 1
+        END,
+
+        ABS(DATEDIFF(DAY,A.DT_ENT,O.DT_OP))
+
+) OP
+
+LEFT JOIN FALTAS_PIVOT FP
+       ON FP.PK_OP = OP.PK_OP
+-- 🔥 NOVO: Só mostra se a soma de requisições já superou o estoque
+
+WHERE
+(
+       A.B2COD IS NULL
+    OR A.SOMA_ACUMULADA > A.ESTOQUE_DISP
+
+)
+AND
+(
+       A.ID_CLI <> 'MICROMECANICA IND COM IMP E EXP LTDA'
+
+    OR
+
+       (
+           A.ID_CLI = 'MICROMECANICA IND COM IMP E EXP LTDA'
+           AND A.TP_ENT = 'TRANSF'
+       )
+)

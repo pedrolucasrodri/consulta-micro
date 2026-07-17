@@ -33,6 +33,7 @@ WITH BASE AS (
 
         -- 🔥 NOVO: Trazendo o estoque para usar no cálculo final
         COALESCE(VE.QT_DISP, 0) AS ESTOQUE_DISP,
+        COALESCE(VE.B2QATU, 0) AS ESTOQUE_FISICO,
         VE.B2COD
 
     FROM View_FALTA_ENTREGAR VF
@@ -92,6 +93,7 @@ WITH BASE AS (
 
         -- 🔥 NOVO: Trazendo o estoque também para transferências
         COALESCE(VE.QT_DISP, 0) AS ESTOQUE_DISP,
+        COALESCE(VE.B2QATU, 0) AS ESTOQUE_FISICO,
         VE.B2COD
 
     FROM TOTVS..View_TRANSF VT
@@ -414,8 +416,7 @@ LEFT JOIN FALTAS_PIVOT FP
 WHERE
 (
        A.B2COD IS NULL
-    OR A.SOMA_ACUMULADA > A.ESTOQUE_DISP
-
+    OR A.SOMA_ACUMULADA > A.ESTOQUE_FISICO
 )
 AND
 (

@@ -1,0 +1,122 @@
+WITH Consumos AS (
+    SELECT 
+        B1_COD      AS ID_PRODUTO,
+        B1_TIPO     AS TIPO,
+        B1_DESC     AS DESC_PRODUTO,
+        TEMPO,
+        B1_ZPENT    AS PRAZO_ENT,
+        B1_CHASSI   AS ARM_PRD,
+        B1_EMIN     AS PONTO_PED,
+        B1_LE       AS LOTE_ECO_CAD,
+        QtdMes01    AS MES_01,
+        QtdMes02    AS MES_02,
+        QtdMes03    AS MES_03,
+        QtdMes04    AS MES_04,
+        QtdMes05    AS MES_05,
+        QtdMes06    AS MES_06,
+        QtdMes07    AS MES_07,
+        QtdMes08    AS MES_08,
+        QtdMes09    AS MES_09,
+        QtdMes10    AS MES_10,
+        QtdMes11    AS MES_11,
+        QtdMes12    AS MES_12,
+        CustPr      AS CUSTO
+    FROM TOTVS..View_CONSBLQ
+),
+ConsumosUnpivot AS (
+    SELECT
+        ID_PRODUTO,
+        TIPO,
+        DESC_PRODUTO,
+        TEMPO,
+        PRAZO_ENT,
+        PONTO_PED,
+        LOTE_ECO_CAD,
+        ARM_PRD,
+        Mes,
+        Consumo
+    FROM Consumos
+    UNPIVOT (
+        Consumo FOR Mes IN (
+            MES_01, MES_02, MES_03, MES_04, 
+            MES_05, MES_06, MES_07, MES_08, 
+            MES_09, MES_10, MES_11, MES_12
+        )
+    ) AS Unpvt
+),
+MediaNormal AS (
+    SELECT
+        ID_PRODUTO,
+        AVG(Consumo) AS MED_MES
+    FROM ConsumosUnpivot
+    GROUP BY ID_PRODUTO
+),
+Saidas AS (
+    SELECT
+        ID_PRODUTO,
+        COUNT(CASE WHEN Consumo > 0 THEN 1 END) AS MESES_SAIDA
+    FROM ConsumosUnpivot
+    GROUP BY ID_PRODUTO
+),
+DesvioPadrao AS (
+    SELECT
+        ID_PRODUTO,
+        STDEV(Consumo) AS DESVIO_PAD
+    FROM ConsumosUnpivot
+    GROUP BY ID_PRODUTO
+)
+SELECT
+    c.ID_PRODUTO,
+    c.TIPO,
+    c.DESC_PRODUTO,
+    c.ARM_PRD,
+    c.CUSTO,
+    c.PRAZO_ENT,
+    c.PONTO_PED,
+    c.LOTE_ECO_CAD,
+
+    e.QT_DISP,  -- ✅ NOVA COLUNA
+
+    m.MED_MES,
+    (m.MED_MES * 12.0) AS DMD_ANUAL,
+    s.MESES_SAIDA,
+    d.DESVIO_PAD,
+
+    CEILING(
+        1.65 * d.DESVIO_PAD * 
+        SQRT(CAST(c.PRAZO_ENT AS FLOAT) / 30.0)
+    ) AS EST_SEG,
+
+    CASE 
+        WHEN s.MESES_SAIDA < 6 THEN NULL
+        ELSE
+            CEILING(
+                (
+                    (m.MED_MES / 30.0 * c.PRAZO_ENT) + 
+                    (1.65 * d.DESVIO_PAD * SQRT(CAST(c.PRAZO_ENT AS FLOAT) / 30.0))
+                ) / 5.0
+            ) * 5
+    END AS PONTO_PED_CALC,
+
+    CASE 
+        WHEN c.CUSTO <= 0 OR m.MED_MES <= 0 THEN NULL
+        ELSE
+            CEILING(
+                SQRT(
+                    (2.0 * (m.MED_MES * 12.0) * 15.0) /
+                    (c.CUSTO * 0.20)
+                ) / 5.0
+            ) * 5
+    END AS LOTE_ECO_CALC
+
+FROM Consumos c
+JOIN MediaNormal  m ON c.ID_PRODUTO = m.ID_PRODUTO
+JOIN Saidas       s ON c.ID_PRODUTO = s.ID_PRODUTO
+JOIN DesvioPadrao d ON c.ID_PRODUTO = d.ID_PRODUTO
+
+LEFT JOIN (
+    SELECT
+        B2COD AS ID_PRD,
+        QT_DISP
+    FROM TOTVS..View_ESTOQUE
+) e ON e.ID_PRD = c.ID_PRODUTO

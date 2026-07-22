@@ -14,9 +14,6 @@ INCLUDE (ARM_PRD, QTD_ENT, PK_OP);
 
 SELECT
 
-    ISNULL(VPA.ARM_K1, 0) AS ARM_K1,
-    ISNULL(VPA.ARM_K2, 0) AS ARM_K2,
-    ISNULL(VPA.ARM_K3, 0) AS ARM_K3,
     ISNULL(VPA.ARM_10, 0) AS ARM_10,
 
     VP.NUM_OP + '.' + VP.ITEM + '.' + VP.SEQUEN AS OP,
@@ -109,25 +106,7 @@ LEFT JOIN
 (
     SELECT
           ID_OP
-
-        , COUNT(DISTINCT CASE
-              WHEN ARM_PRD = 'K1'
-               AND QTD_ENT = 0
-              THEN PK_OP
-          END) AS ARM_K1
-
-        , COUNT(DISTINCT CASE
-              WHEN ARM_PRD = 'K2'
-               AND QTD_ENT = 0
-              THEN PK_OP
-          END) AS ARM_K2
-
-        , COUNT(DISTINCT CASE
-              WHEN ARM_PRD = 'K3'
-               AND QTD_ENT = 0
-              THEN PK_OP
-          END) AS ARM_K3
-
+          
         , COUNT(DISTINCT CASE
               WHEN ARM_PRD = '10'
                AND QTD_ENT = 0

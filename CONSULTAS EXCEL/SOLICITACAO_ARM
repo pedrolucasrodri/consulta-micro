@@ -1,0 +1,124 @@
+WITH CTE AS
+(
+    SELECT *,
+           ROW_NUMBER() OVER
+           (
+               PARTITION BY B1_COD, BF_LOCALIZ
+               ORDER BY
+                   ISNULL(Z7_ESTMAX,0) DESC,
+                   ISNULL(Z7_PP,0) DESC,
+                   ISNULL(Z7_QTEMBAL,0) DESC
+           ) AS RN
+    FROM TOTVS..View_enderecos
+),
+Consumos AS (
+    SELECT 
+        B1_COD      AS ID_PRODUTO,
+        QtdMes01    AS MES_01,
+        QtdMes02    AS MES_02,
+        QtdMes03    AS MES_03,
+        QtdMes04    AS MES_04,
+        QtdMes05    AS MES_05,
+        QtdMes06    AS MES_06,
+        QtdMes07    AS MES_07,
+        QtdMes08    AS MES_08,
+        QtdMes09    AS MES_09,
+        QtdMes10    AS MES_10,
+        QtdMes11    AS MES_11,
+        QtdMes12    AS MES_12
+    FROM TOTVS..View_CONSBLQ_MP
+),
+ConsumosUnpivot AS (
+    SELECT
+        ID_PRODUTO,
+        Mes,
+        Consumo
+    FROM Consumos
+    UNPIVOT (
+        Consumo FOR Mes IN (
+            MES_01, MES_02, MES_03, MES_04,
+            MES_05, MES_06, MES_07, MES_08,
+            MES_09, MES_10, MES_11, MES_12
+        )
+    ) AS Unpvt
+),
+MediaNormal AS (
+    SELECT
+        ID_PRODUTO,
+        AVG(Consumo) AS MED_MES
+    FROM ConsumosUnpivot
+    GROUP BY ID_PRODUTO
+)
+
+SELECT
+
+    BF_LOCAL            AS ARM_SALDO,
+    TRIM(B1_COD)        AS ID_PRD,
+    TRIM(B1_DESC)       AS DESC_PRD,
+    TRIM(BF_LOCALIZ)    AS ENDERECO,
+    BF_QUANT            AS QTD_ENDERECO,
+    B2_QATU             AS QTD_ATUAL,
+    B2_QEMP             AS QTD_EMP,
+    (COALESCE(B2_QATU,0) - COALESCE(B2_QEMP,0)) AS QTD_DISP,
+    Z7_PP               AS PONTO_PED,
+
+    CASE
+        WHEN (COALESCE(B2_QATU,0) - COALESCE(B2_QEMP,0)) < COALESCE(Z7_PP,0)
+            THEN 'ABAIXO'
+        ELSE 'ACIMA'
+    END AS VAL_PP,
+
+    ROUND(
+        (
+            (COALESCE(B2_QATU,0) - COALESCE(B2_QEMP,0))
+            / NULLIF(Z7_PP,0)
+        ) * 100, 2
+    ) AS COBERTURA,
+
+    Z7_ESTMAX           AS ESTOQUE_MAX,
+    Z7_CAIXAS           AS QTD_CAIXAS,
+    Z7_QUANT            AS QTD,
+    Z7_QTEMBAL          AS QTD_EMBAL,
+
+    -- NOVAS COLUNAS
+    CAST(CEILING(ISNULL(m.MED_MES,0)) AS INT) AS MED_MES,
+    CAST(CEILING(ISNULL(m.MED_MES,0) / 2.0) AS INT) AS PP_CALC,
+    CAST(
+    CEILING(ISNULL(m.MED_MES,0) / 2.0)
+    + ISNULL(Z7_QTEMBAL,0)
+    AS INT) AS EST_MAX_CALC,
+
+    CASE
+
+        WHEN ISNULL(Z7_ESTMAX,0) = 0
+          OR ISNULL(Z7_PP,0) = 0
+          OR ISNULL(Z7_QTEMBAL,0) = 0
+        THEN 'CADASTRAR'
+
+        WHEN (COALESCE(B2_QATU,0) - COALESCE(B2_QEMP,0))
+             >= COALESCE(Z7_PP,0)
+        THEN '0'
+
+        WHEN (Z7_ESTMAX - (COALESCE(B2_QATU,0) - COALESCE(B2_QEMP,0)))
+             < Z7_QTEMBAL
+        THEN '0'
+
+        ELSE CAST(
+                FLOOR(
+                    (Z7_ESTMAX - (COALESCE(B2_QATU,0) - COALESCE(B2_QEMP,0)))
+                    / CAST(Z7_QTEMBAL AS FLOAT)
+                ) * Z7_QTEMBAL
+             AS VARCHAR(20))
+
+    END AS SOLI_ARM,
+
+    BE_LOCAL            AS ARM_CAD,
+    TRIM(BE_LOCALIZ)    AS END_CAD
+
+FROM CTE c
+
+LEFT JOIN MediaNormal m
+    ON m.ID_PRODUTO = c.B1_COD
+
+WHERE RN = 1
+ORDER BY B1_COD;

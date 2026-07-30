@@ -5,10 +5,22 @@ SELECT
    LE,
    PP,
 
-   CASE 
-      WHEN ISNULL(QT_DISP,0) < PP 
-      THEN 'ABAIXO' ELSE 'ACIMA' 
-   END AS VAL_PP,
+   CASE
+         WHEN   
+            ROUND(
+               (
+                  (
+                     ISNULL(QT_DISP,0)
+                     + ISNULL(B2SALPEDI,0)
+                     + ISNULL(B2QACLASS,0)
+                     + ISNULL(B2SALPPRE,0)
+                     - ISNULL(B2QEMPPRE,0)
+                  ) / PP
+               ) * 100
+            ,2) < 100 
+            
+         THEN 'ABAIXO' ELSE 'ACIMA' END
+      AS VAL_PP,
 
    ROUND((ISNULL(QT_DISP,0) / PP)  * 100, 2) AS COBERTURA,
    ISNULL(QT_DISP, 0) AS QT_DISP,
@@ -17,8 +29,6 @@ SELECT
    ISNULL(TB2.B2QACLASS, 0) AS ENDERECAR,
    ISNULL(TB2.B2QEMPPRE, 0) AS EMP_PRV,
 
-   CASE
-      WHEN   
          ROUND(
             (
                (
@@ -29,10 +39,7 @@ SELECT
                   - ISNULL(B2QEMPPRE,0)
                ) / PP
             ) * 100
-         ,2) < 100 
-         
-      THEN 'ABAIXO' ELSE 'ACIMA' END
-   AS COB_FUT
+         ,2) AS COB_FUT
 
 FROM TOTVS..View_PRODUTOS TB1
    LEFT JOIN(

@@ -1,0 +1,2 @@
+SELECT *
+FROM TOTVS..View_PCP_3 VP3

@@ -4,12 +4,13 @@ SELECT
     TB1.D4_COD AS ID_PRD,
     TB1.B1_TIPO AS TIPO,
     TB1.D4_QTDEORI AS QTD_EMP,
-    -- Colunas da TB2 que você esqueceu de incluir:
     TB2.QTD_DSP,
     TB2.Q_ENTPRE,
     TB2.Q_OPSPRE,
     TB2.EMP_PRV,
-    TB2.ENDERECAR
+    TB2.ENDERECAR,
+    TB4.DT_FOLLOW
+
 FROM TOTVS..View_EMPENHOS TB1
 LEFT JOIN (
     SELECT
@@ -34,9 +35,38 @@ FROM TOTVS..View_PCP
 ) TB3
 ON TB1.D4_OP = TB3.PK_OP
 
+LEFT JOIN (
+    SELECT
+        TRIM(ID_PRD) AS ID_PRD,
+        TRIM(PEDIDO) AS PEDIDO,
+        CONVERT(VARCHAR(10),
+            TRY_CONVERT(
+                DATE,
+                LEFT(REPLACE(TRIM(FOLLOWUP),'.','/'),10),
+                103
+            ),
+            103
+        ) AS DT_FOLLOW,
+        ROW_NUMBER() OVER (
+            PARTITION BY TRIM(ID_PRD)
+            ORDER BY
+                TRY_CONVERT(
+                    DATE,
+                    LEFT(REPLACE(TRIM(FOLLOWUP),'.','/'),10),
+                    103
+                ) ASC
+        ) RN
+    FROM TOTVS..View_cons001
+    WHERE LIBERACAO = 'L'
+      AND SAL_PEND > 0
+      AND TIPO IN ('MP','RV')
+) TB4
+    ON TB4.ID_PRD = TB2.ID_PRODUTO
+    AND TB4.RN = 1
+
 WHERE 1 = 1
     AND QTD_OP > QTD_ENT
     AND TB1.B1_DESC NOT LIKE ('%MOD%')
     AND TB1.B1_TIPO NOT IN ('MO')
     AND TB1.D4_QTDEORI > 0
-    AND TPOP = 'P';
+    AND TPOP = 'P'

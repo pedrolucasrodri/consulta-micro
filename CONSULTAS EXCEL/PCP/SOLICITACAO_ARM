@@ -9,7 +9,7 @@ WITH CTE AS
                    ISNULL(Z7_PP,0) DESC,
                    ISNULL(Z7_QTEMBAL,0) DESC
            ) AS RN
-    FROM TOTVS..View_enderecos
+    FROM TOTVS..View_enderecos_saldo
 ),
 Consumos AS (
     SELECT 

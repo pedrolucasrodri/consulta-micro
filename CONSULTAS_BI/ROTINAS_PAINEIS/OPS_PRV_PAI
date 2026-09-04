@@ -7,7 +7,13 @@
          QTD_OP,
          DT_EMI,
          CASE WHEN DT_PRD IS NULL OR DT_PRD = '1900/01/01 00:00:00' THEN DT_PRV ELSE DT_PRD END AS DT_ENT,
-         ARM_PRD
+         ARM_PRD,
+     CASE TIPOBRA
+        WHEN '1' THEN 'ANT'
+        WHEN '2' THEN 'TRANSF'
+        WHEN '3' THEN 'PROG'
+        ELSE TIPOBRA
+        END AS TP_ENT
     FROM TOTVS..View_PCP
     WHERE 1 = 1
     AND   ARM_PRD IN ('K4','60')

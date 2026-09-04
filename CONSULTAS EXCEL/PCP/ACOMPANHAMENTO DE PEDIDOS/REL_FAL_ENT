@@ -152,6 +152,7 @@ ACUMULADO AS (
 
           VP.PK_OP
         , TRIM(VP.ID_PRODUTO) AS ID_PRODUTO
+        , VP.TPOP
 
         , CASE
               WHEN VP.DT_PRD IS NULL
@@ -248,6 +249,7 @@ ACUMULADO AS (
             , SUM(QT_DISP) AS QTD_DSP
             ,SUM(B2QATU) AS QTD_ATUAL
             , SUM(B2QACLASS) AS ENDERECAR
+            ,SUM(B2QPEDVEN) AS B2QPEDVEN
         FROM TOTVS..View_ESTOQUE
         GROUP BY TRIM(B2COD)
     ) TB4
@@ -404,6 +406,19 @@ ACUMULADO AS (
     FROM FALTAS
     GROUP BY PK_OP
 )
+
+,PRODUTOS_DEFICIT AS
+(
+    SELECT
+        TRIM(B2COD) AS ID_PRD
+    FROM TOTVS..View_ESTOQUE
+    GROUP BY TRIM(B2COD)
+    HAVING SUM(B2QPEDVEN) > SUM(QT_DISP)
+)
+
+
+
+
 /* ============================================================
    SELEÇÃO FINAL
    ============================================================ */
@@ -419,6 +434,7 @@ SELECT
     , A.TP_ENT
 
     , OP.PK_OP AS OP_ATEN
+    , OP.TPOP AS STATUS_OP
     , OP.DT_OP AS DT_OP_ATEN
 
     , FP.FALTA_1
@@ -461,7 +477,7 @@ SELECT
     , FP.FOLLOW_19
     , FP.FALTA_20
     , FP.FOLLOW_20
-    
+
 FROM ACUMULADO A
 
 OUTER APPLY
@@ -470,6 +486,7 @@ OUTER APPLY
 
           O.PK_OP
         , O.DT_OP
+        , O.TPOP
 
     FROM OPS_ABERTAS O
 
@@ -491,17 +508,28 @@ LEFT JOIN FALTAS_PIVOT FP
        ON FP.PK_OP = OP.PK_OP
 -- 🔥 NOVO: Só mostra se a soma de requisições já superou o estoque
 
+INNER JOIN PRODUTOS_DEFICIT D
+    ON D.ID_PRD = A.ID_PRD
+
 WHERE
 (
        A.B2COD IS NULL
-    OR A.SOMA_ACUMULADA > A.ESTOQUE_FISICO
+    OR A.SOMA_ACUMULADA > A.ESTOQUE_DISP
 )
+
+AND 
+
+(
+    FP.FALTA_1 IS NOT NULL
+    OR 
+        OP.DT_OP > A.DT_ENT
+)
+
 AND
 (
        A.ID_CLI <> 'MICROMECANICA IND COM IMP E EXP LTDA'
 
     OR
-
        (
            A.ID_CLI = 'MICROMECANICA IND COM IMP E EXP LTDA'
            AND A.TP_ENT = 'TRANSF'

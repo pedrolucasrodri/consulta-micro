@@ -6,22 +6,21 @@ SELECT
    PP,
   
    CASE
-         WHEN   
-            ROUND(
+      WHEN   
+         ROUND(
+            (
                (
-                  (
-                     ISNULL(QT_DISP,0)
-                     + ISNULL(B2SALPEDI,0)
-                     + ISNULL(B2QACLASS,0)
-                     + ISNULL(B2SALPPRE,0)
-                     - ISNULL(B2QEMPPRE,0)
-                  ) / PP
-               ) * 100
-            ,2) < 100 
-            
-         THEN 'ABAIXO' ELSE 'ACIMA' END
-      AS VAL_PP,
-      
+                  ISNULL(QT_DISP,0)
+                  + ISNULL(B2SALPEDI,0)
+                  + ISNULL(B2QACLASS,0)
+                  + ISNULL(B2SALPPRE,0)
+                  - ISNULL(B2QEMPPRE,0)
+               ) / PP
+            ) * 100
+         ,2) < 100 
+      THEN 'ABAIXO' ELSE 'ACIMA' 
+   END AS VAL_PP,
+   
    ROUND((ISNULL(QT_DISP,0) / PP)  * 100, 2) AS COBERTURA,
    ISNULL(QT_DISP, 0) AS QT_DISP,
    ISNULL(TB2.B2SALPEDI, 0) AS ENT_PRV,

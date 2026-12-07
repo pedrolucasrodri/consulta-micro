@@ -1,0 +1,120 @@
+SELECT
+    TRIM(REPLACE(TB1.OP, '''', ''))           AS PK_OP,
+    MAX(TRIM(REPLACE(TB1.PRODUTO, '''', '')))      AS PRODUTO,
+    MAX(TRIM(REPLACE(TB1.DESC_PRODUTO, '''', ''))) AS DESC_PRODUTO,
+    MAX(
+    TRY_CONVERT(
+        DATE,
+        REPLACE(TB1.DT_FIM, '''', ''),
+        103
+    )
+    ) AS DT_FIM,
+
+
+    MAX(
+        TRY_CONVERT(
+            DECIMAL(10,2),
+            REPLACE(TB1.QTD_OP, '''', '')
+        )
+    ) AS QTD_OP,
+
+    SUM(
+        TRY_CONVERT(
+            DECIMAL(10),
+            REPLACE(TB1.QTD_PROD, '''', '')
+        )
+    ) AS QTD_PROD,
+
+    MAX(TRIM(REPLACE(TB2.TEMPO, '''', ''))) AS TEMPO,
+
+    CAST(
+        MAX(
+            TRY_CONVERT(DECIMAL(10,2), REPLACE(TB2.TEMPO, '''', ''))
+        ) / 60
+    AS DECIMAL(10,2)) AS TEMP_HR_EST,
+
+    CAST(
+        (
+            MAX(
+                TRY_CONVERT(DECIMAL(10,2), REPLACE(TB2.TEMPO, '''', ''))
+            ) / 60
+        )
+        *
+        MAX(
+            TRY_CONVERT(DECIMAL(10), REPLACE(TB1.QTD_OP, '''', ''))
+        )
+    AS DECIMAL(10,2)) AS TEMP_TT_EST,
+
+    CAST(
+        SUM(
+            DATEDIFF(
+                MINUTE,
+                TRY_CONVERT(
+                    DATETIME,
+                    TRIM(REPLACE(TB1.DT_INI, '''', '')) + ' '
+                    + TRIM(REPLACE(TB1.HORA_INI, '''', '')),
+                    103
+                ),
+                TRY_CONVERT(
+                    DATETIME,
+                    TRIM(REPLACE(TB1.DT_FIM, '''', '')) + ' '
+                    + TRIM(REPLACE(TB1.HORA_FIM, '''', '')),
+                    103
+                )
+            )
+        ) / 60.0    
+    AS DECIMAL(10,2)) AS TEMP_APO_HR,
+
+    CAST(
+        (
+            SUM(
+                DATEDIFF(
+                    MINUTE,
+                    TRY_CONVERT(
+                        DATETIME,
+                        TRIM(REPLACE(TB1.DT_INI, '''', '')) + ' '
+                        + TRIM(REPLACE(TB1.HORA_INI, '''', '')),
+                        103
+                    ),
+                    TRY_CONVERT(
+                        DATETIME,
+                        TRIM(REPLACE(TB1.DT_FIM, '''', '')) + ' '
+                        + TRIM(REPLACE(TB1.HORA_FIM, '''', '')),
+                        103
+                    )
+                )
+            ) / 60.0
+        )
+        -
+        (
+            (
+                MAX(
+                    TRY_CONVERT(
+                        DECIMAL(10,2),
+                        REPLACE(TB2.TEMPO, '''', '')
+                    )
+                ) / 60
+            )
+            *
+            MAX(
+                TRY_CONVERT(
+                    DECIMAL(10,2),
+                    REPLACE(TB1.QTD_OP, '''', '')
+                )
+            )
+        )
+    AS DECIMAL(10,2)) AS DIF_HR
+
+FROM TOTVS..View_MATA681_2 TB1
+
+LEFT JOIN TOTVS..View_PCP_3 TB2
+    ON TRIM(REPLACE(TB2.PK_OP, '''', ''))
+     = TRIM(REPLACE(TB1.OP, '''', ''))
+
+WHERE TB1.OPERACAO = '''99'
+
+GROUP BY
+    TRIM(REPLACE(TB1.OP, '''', ''))
+
+ORDER BY
+    PK_OP

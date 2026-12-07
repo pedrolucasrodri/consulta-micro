@@ -1,61 +1,74 @@
 SELECT
-   TRIM(TB1.ID_PRODUTO) AS ID_PRODUTO,
-   TRIM(DESC_PRODUTO) AS DESC_PRODUTO,
-   TRIM(ARM_PRD) AS ARM_PRD,
-   LE,
-   PP,
+    TRIM(TB1.ID_PRODUTO) AS ID_PRODUTO,
+    TRIM(DESC_PRODUTO) AS DESC_PRODUTO,
+    TRIM(ARM_PRD) AS ARM_PRD,
+    LE,
+    PP,
 
-   CASE
-         WHEN   
-            ROUND(
-               (
-                  (
-                     ISNULL(QT_DISP,0)
-                     + ISNULL(B2SALPEDI,0)
-                     + ISNULL(B2QACLASS,0)
-                     + ISNULL(B2SALPPRE,0)
-                     - ISNULL(B2QEMPPRE,0)
-                  ) / PP
-               ) * 100
-            ,2) < 100 
-            
-         THEN 'ABAIXO' ELSE 'ACIMA' END
-      AS VAL_PP,
-   
+    CASE
+        WHEN ROUND(
+                (
+                    (
+                        ISNULL(QT_DISP,0)
+                        + ISNULL(B2SALPEDI,0)
+                        + ISNULL(B2QACLASS,0)
+                        + ISNULL(B2SALPPRE,0)
+                        - ISNULL(B2QEMPPRE,0)
+                    ) / PP
+                ) * 100, 2
+             ) < 100
+        THEN 'ABAIXO'
+        ELSE 'ACIMA'
+    END AS VAL_PP,
 
-   ROUND((ISNULL(QT_DISP,0) / PP)  * 100, 2) AS COBERTURA,
-   ISNULL(QT_DISP, 0) AS QT_DISP,
-   ISNULL(TB2.B2SALPEDI, 0) AS ENT_PRV, 
-   ISNULL(TB2.B2SALPPRE, 0) AS OPS_PRV, 
-   ISNULL(TB2.B2QACLASS, 0) AS ENDERECAR,
-   ISNULL(TB2.B2QEMPPRE, 0) AS EMP_PRV,
+    ROUND((ISNULL(QT_DISP,0) / PP) * 100, 2) AS COBERTURA,
 
-             ROUND(
+    ISNULL(QT_DISP, 0) AS QT_DISP,
+    ISNULL(TB2.B2SALPEDI, 0) AS ENT_PRV,
+    ISNULL(TB2.B2SALPPRE, 0) AS OPS_PRV,
+    ISNULL(TB2.B2QACLASS, 0) AS ENDERECAR,
+    ISNULL(TB2.B2QEMPPRE, 0) AS EMP_PRV,
+
+    ROUND(
+        (
             (
-               (
-                  ISNULL(QT_DISP,0)
-                  + ISNULL(B2SALPEDI,0)
-                  + ISNULL(B2QACLASS,0)
-                  + ISNULL(B2SALPPRE,0)
-                  - ISNULL(B2QEMPPRE,0)
-               ) / PP
-            ) * 100
-         ,2) AS COB_FUT
+                ISNULL(QT_DISP,0)
+                + ISNULL(B2SALPEDI,0)
+                + ISNULL(B2QACLASS,0)
+                + ISNULL(B2SALPPRE,0)
+                - ISNULL(B2QEMPPRE,0)
+            ) / PP
+        ) * 100, 2
+    ) AS COB_FUT
 
 FROM TOTVS..View_PRODUTOS TB1
-   LEFT JOIN(
-      SELECT * FROM TOTVS..View_ESTOQUE
-   ) TB2 ON TB2.B2COD = TB1.ID_PRODUTO
-   LEFT JOIN(
-      SELECT DISTINCT TRIM(ID_PRODUTO) AS ID_PRODUTO,
-         SUM(QTD_OP) AS QTD_PRV,
-         COUNT(PK_OP) AS QTD_OP
-      FROM TOTVS..View_PCP TB1
-      WHERE 1 = 1
-         AND TPOP = 'P'
-      GROUP BY ID_PRODUTO
-   ) TB3 ON TB3.ID_PRODUTO = TB1.ID_PRODUTO
+
+LEFT JOIN (
+    SELECT
+        B2COD,
+        SUM(ISNULL(QT_DISP,0))    AS QT_DISP,
+        SUM(ISNULL(B2SALPEDI,0))  AS B2SALPEDI,
+        SUM(ISNULL(B2QACLASS,0))  AS B2QACLASS,
+        SUM(ISNULL(B2SALPPRE,0))  AS B2SALPPRE,
+        SUM(ISNULL(B2QEMPPRE,0))  AS B2QEMPPRE
+    FROM TOTVS..View_ESTOQUE
+    GROUP BY B2COD
+) TB2
+    ON TB2.B2COD = TB1.ID_PRODUTO
+
+LEFT JOIN (
+    SELECT
+        TRIM(ID_PRODUTO) AS ID_PRODUTO,
+        SUM(QTD_OP) AS QTD_PRV,
+        COUNT(PK_OP) AS QTD_OP
+    FROM TOTVS..View_PCP
+    WHERE TPOP = 'P'
+    GROUP BY ID_PRODUTO
+) TB3
+    ON TB3.ID_PRODUTO = TB1.ID_PRODUTO
+
 WHERE 1 = 1
-AND   PP > 0
-AND   TP_PRD = 'PI'
-ORDER BY 6
+    AND PP > 0
+    AND TP_PRD = 'PI'
+
+ORDER BY 6;

@@ -1,31 +1,28 @@
 SELECT 
 
-    TB1.PK_OP,
-    TB1.ID_PRODUTO,
-    TB1.DESC_PRODUTO,
-    TB1.QTD_OP,
-    TB1.QTD_ENT,
-    TB1.DT_ENT,
-    TB1.DT_APO,
-    TB1.ARM_PRD,
-    TB1.MATRICULA,
-    TB1.OPERADOR,
-    TB2.PK_OP,
-    TB2.ID_PRODUTO,
-    TB2.DT_APO,
-    TB2.QTD_ENT
+    TRIM(REPLACE(OP, '''', ''))             AS PK_OP,
+    TRIM(REPLACE(PRODUTO, '''', ''))        AS PRODUTO,
+    TRIM(REPLACE(DESC_PRODUTO, '''', ''))   AS DESC_PRODUTO,
+    CASE
+    WHEN DT_ZMICND IS NULL
+         OR TRIM(REPLACE(DT_ZMICND, '''', '')) = '19000101'
+    THEN DT_ENTREGA
+    ELSE DT_ZMICND
+    END AS DT_ENT,
+    TRIM(REPLACE(DT_FIM, '''', ''))         AS DT_APO,
+    TRIM(REPLACE(QTD_OP, '''', ''))         AS QTD_OP,
+    TRIM(REPLACE(QTD_PROD, '''', ''))       AS QTD_PROD,
+    TRIM(REPLACE(ARM_PRD, '''', ''))        AS ARM_PRD,
+    TRIM(REPLACE(MATRICULA, '''', ''))      AS MATRICULA,
+    TRIM(REPLACE(NOME_OPERADOR, '''', ''))  AS NOME_OPERADOR,
+    CONCAT(
+        TRIM(REPLACE(MATRICULA, '''', '')),
+        ' - ',
+        TRIM(REPLACE(NOME_OPERADOR, '''', ''))
+    ) AS OPERADOR
 
-FROM TOTVS..View_PCP_3 TB1
+FROM TOTVS..View_MATA681_2 VP1
 
-
-LEFT JOIN(
-    SELECT
-        H6_OP AS PK_OP,
-        H6_PRODUTO AS ID_PRODUTO,
-        H6_OPERAC AS OPERCAO,
-        H6_DTAPONT AS DT_APO,
-        H6_QTDPROD AS QTD_ENT
-    FROM TOTVS..View_SH6 TB2
-)TB2 
-    ON TB2.PK_OP = TB1.PK_OP
-
+WHERE QTD_PROD > 0
+AND REPLACE(OPERACAO, '''', '') = '99'
+ORDER BY OP
